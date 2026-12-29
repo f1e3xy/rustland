@@ -1,0 +1,30 @@
+[package]
+name = "rustland"
+version = "0.2.1"
+edition = "2024"
+description = "A compact Windows desktop island for media, volume, focus timers and a calendar"
+repository = "https://github.com/f1e3xy/rustland"
+readme = "README.md"
+
+[dependencies]
+windows-registry = "0.6.1"
+windows = { version = "0.62.2", features = [
+  "Media_Control", "Storage_Streams", "Win32_Media_Audio_Endpoints",
+  "Win32_System_Com_StructuredStorage", "Win32_System_Variant", "Win32_System_WinRT"
+] }
+windows-sys = { version = "0.61.2", features = [
+  "Win32_Graphics_Gdi", "Win32_Graphics_GdiPlus", "Win32_System_LibraryLoader",
+  "Win32_System_Diagnostics_Debug", "Win32_System_Com", "Win32_System_Power", "Win32_System_SystemInformation", "Win32_UI_HiDpi",
+  "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"
+] }
+
+[build-dependencies]
+embed-resource = "3.0.12"
+static_vcruntime = "3.0.0"
+
+[profile.release]
+lto = true
+codegen-units = 1
+panic = "abort"
+opt-level = "s"
+strip = true
