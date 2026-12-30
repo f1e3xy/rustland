@@ -1,7 +1,40 @@
 use std::{env, fs, path::PathBuf};
 
+fn ryzen_sdk() {
+    println!("cargo:rustc-check-cfg=cfg(ryzen_sdk)");
+    println!("cargo:rerun-if-env-changed=RUSTLAND_RYZEN_SDK");
+    let custom = env::var_os("RUSTLAND_RYZEN_SDK");
+    let root = custom
+        .as_ref()
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(r"C:\Program Files\AMD\RyzenMasterMonitoringSDK"));
+    let include = root.join("include");
+    if !include.join("ICPUEx.h").is_file() {
+        assert!(
+            custom.is_none(),
+            "RUSTLAND_RYZEN_SDK must point at the SDK root"
+        );
+        println!("cargo:warning=AMD SDK headers absent, building with Afterburner support only");
+        return;
+    }
+    println!("cargo:rerun-if-changed={}", include.display());
+    println!("cargo:rerun-if-changed=src/ryzen.cpp");
+    cc::Build::new()
+        .cpp(true)
+        .std("c++17")
+        .static_crt(true)
+        .include(include)
+        .file("src/ryzen.cpp")
+        .flag("/EHsc")
+        .flag("/wd4091")
+        .compile("ryzen");
+    println!("cargo:rustc-link-lib=advapi32");
+    println!("cargo:rustc-cfg=ryzen_sdk");
+}
+
 fn main() {
     static_vcruntime::metabuild();
+    ryzen_sdk();
     println!("cargo:rerun-if-changed=build.rs");
     let out = PathBuf::from(env::var_os("OUT_DIR").unwrap());
     let sizes = [16i32, 32, 48, 64];

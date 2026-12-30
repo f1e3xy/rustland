@@ -10,6 +10,7 @@ mod models;
 mod monitor;
 mod panels;
 mod prefs;
+mod ryzen;
 mod startup;
 mod system;
 mod temperature;
@@ -103,6 +104,9 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM
     }
 }
 fn main() {
+    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--ryzen-sensor")) {
+        std::process::exit(ryzen::run());
+    }
     unsafe {
         SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         let old = FindWindowW(CLASS, null());

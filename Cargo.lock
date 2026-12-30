@@ -101,8 +101,9 @@ dependencies = [
 
 [[package]]
 name = "rustland"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
+ "cc",
  "embed-resource",
  "static_vcruntime",
  "windows",

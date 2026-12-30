@@ -91,6 +91,18 @@ fn status(d: &Device) -> &str {
     }
 }
 impl View {
+    pub fn ryzen_pending(&self) -> bool {
+        self.ryzen_deadline
+            .is_some_and(|t| t > std::time::Instant::now())
+    }
+    pub fn can_start_ryzen(&self) -> bool {
+        self.ryzen_installed
+            && !self
+                .history
+                .last()
+                .temperature
+                .is_some_and(|r| r.source == crate::temperature::Source::RyzenMaster)
+    }
     pub fn stats_visible(&self) -> bool {
         self.prefs.compact == 2 || (self.prefs.compact == 0 && self.song.is_none())
     }
@@ -279,7 +291,15 @@ impl View {
             true,
             GREY,
         );
-        c.rect([18., 222., 328., 44.], 14., 0x10ffffff);
+        c.rect(
+            [18., 222., 328., 44.],
+            14.,
+            if self.hover == Hit::StartRyzen {
+                0x25ffffff
+            } else {
+                0x10ffffff
+            },
+        );
         let heat = COLORS[7];
         c.rect([34., 233., 7., 19.], 3.5, heat);
         c.circle(37.5, 250., 6., heat);
@@ -292,12 +312,23 @@ impl View {
             false,
             heat,
         );
+        let action = self.can_start_ryzen();
         let source = match sample.temperature {
-            Some(t) if t.hottest_core => "MSI Afterburner · hottest core",
-            Some(_) => "MSI Afterburner",
-            None => "Check CPU monitoring in MSI Afterburner",
+            _ if action && self.ryzen_pending() => "Starting AMD sensor…",
+            _ if action && self.ryzen_deadline.is_some() => "Check AMD driver · Retry (admin) ›",
+            Some(_) if action => "Afterburner · Start AMD sensor (admin) ›",
+            None if action => "Start AMD sensor (admin) ›",
+            Some(t) => t.source.label(),
+            None => "Check Ryzen Master SDK or Afterburner",
         };
-        c.text(source, [54., 243., 239., 19.], 11., false, false, GREY);
+        c.text(
+            source,
+            [54., 243., 225., 19.],
+            11.,
+            false,
+            false,
+            if action { self.accent() } else { GREY },
+        );
         let reading = sample
             .temperature
             .map(|t| format!("{:.1} °C", t.celsius))

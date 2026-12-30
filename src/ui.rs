@@ -37,6 +37,7 @@ pub enum Hit {
     Page(i32),
     Preferences(bool),
     Customize,
+    StartRyzen,
 }
 #[derive(Default, Clone, Copy, PartialEq, Eq)]
 pub enum Notice {
@@ -54,6 +55,8 @@ pub struct View {
     pub scanning: bool,
     pub page: usize,
     pub monitor_settings: bool,
+    pub ryzen_installed: bool,
+    pub ryzen_deadline: Option<std::time::Instant>,
     pub mixer: crate::mixer::Mixer,
     pub date: String,
     pub night: bool,

@@ -126,7 +126,7 @@ fn render_states() {
             cpu: Some(24. + wave * 13.),
             temperature: Some(crate::temperature::Reading {
                 celsius: 48.5,
-                hottest_core: false,
+                source: crate::temperature::Source::RyzenMaster,
             }),
             gpu: Some(43. + (i as f64 * 0.47).cos() * 25.),
             ram: Some(61. + wave * 2.),
@@ -145,7 +145,11 @@ fn render_states() {
     save(&v, "stats", 2.);
     v.history.0.back_mut().unwrap().temperature = None;
     save(&v, "stats-unavailable", 1.);
+    v.ryzen_installed = true;
+    save(&v, "start-amd", 2.);
+    assert_eq!(v.hit(90., 252.), Hit::StartRyzen);
     v.history.0.pop_back();
+    assert_ne!(v.hit(90., 252.), Hit::StartRyzen);
     v.tab = Tab::Settings;
     v.monitor_settings = true;
     save(&v, "monitor", 2.);

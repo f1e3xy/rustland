@@ -1,5 +1,4 @@
-//! Read MSI Afterburner's MAHMSharedMemory.h v2 format. Never open the control
-//! interface or retain a mapping between polls (the producer can exit).
+//! Read-only temperature sources for the metrics worker.
 use std::time::{SystemTime, UNIX_EPOCH};
 use windows_sys::{
     Win32::{Foundation::CloseHandle, System::Memory::*},
@@ -7,12 +6,31 @@ use windows_sys::{
 };
 
 #[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Source {
+    RyzenMaster,
+    Afterburner,
+    AfterburnerCore,
+}
+impl Source {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::RyzenMaster => "AMD Ryzen Master SDK",
+            Self::Afterburner => "MSI Afterburner",
+            Self::AfterburnerCore => "MSI Afterburner · hottest core",
+        }
+    }
+}
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Reading {
     pub celsius: f32,
-    pub hottest_core: bool,
+    pub source: Source,
 }
 
 pub fn read() -> Option<Reading> {
+    crate::ryzen::read(std::process::id()).or_else(afterburner)
+}
+
+fn afterburner() -> Option<Reading> {
     let now = SystemTime::now().duration_since(UNIX_EPOCH).ok()?.as_secs();
     unsafe {
         let handle = OpenFileMappingW(FILE_MAP_READ, 0, w!("MAHMSharedMemory"));
@@ -102,7 +120,11 @@ fn parse(len: usize, now: u64, word: impl Fn(usize) -> u32) -> Option<Reading> {
     }
     Some(Reading {
         celsius: cpu.or(hottest)?,
-        hottest_core: cpu.is_none(),
+        source: if cpu.is_none() {
+            Source::AfterburnerCore
+        } else {
+            Source::Afterburner
+        },
     })
 }
 
@@ -134,7 +156,7 @@ mod tests {
             sample(&data),
             Some(Reading {
                 celsius: 54.5,
-                hottest_core: false
+                source: Source::Afterburner
             })
         );
         data[(32 + 2 * 1324) / 4] = u32::from_le_bytes(*b"CPU2");
@@ -142,7 +164,7 @@ mod tests {
             sample(&data),
             Some(Reading {
                 celsius: 61.,
-                hottest_core: true
+                source: Source::AfterburnerCore
             })
         );
         data[(32 + 1324 + DATA) / 4] = f32::MAX.to_bits();

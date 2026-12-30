@@ -216,6 +216,13 @@ impl View {
                 }
             }
             Tab::Stats => {
+                if (18. ..=346.).contains(&x)
+                    && (222. ..=266.).contains(&y)
+                    && self.can_start_ryzen()
+                    && !self.ryzen_pending()
+                {
+                    return Hit::StartRyzen;
+                }
                 if (361. ..=390.).contains(&y) && (19. ..=345.).contains(&x) {
                     return Hit::Customize;
                 }

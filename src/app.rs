@@ -89,6 +89,7 @@ impl App {
                 devices: crate::collector::initial_snapshot(prefs.preview),
                 scanning: true,
                 startup_failed,
+                ryzen_installed: crate::ryzen::installed(),
                 ..View::default()
             },
             focus: Focus::default(),
@@ -254,6 +255,12 @@ impl App {
         while let Ok(event) = self.services.events.try_recv() {
             match event {
                 Update::Sample(sample) => {
+                    if sample
+                        .temperature
+                        .is_some_and(|r| r.source == crate::temperature::Source::RyzenMaster)
+                    {
+                        self.view.ryzen_deadline = None;
+                    }
                     self.view.history.add(sample);
                     dirty |= if self.expanded {
                         self.view.tab == Tab::Stats
@@ -522,6 +529,12 @@ impl App {
             Hit::Customize => {
                 self.view.monitor_settings = true;
                 self.tab(Tab::Settings);
+            }
+            Hit::StartRyzen => {
+                let started = crate::ryzen::start();
+                self.view.ryzen_deadline =
+                    Some(Instant::now() + Duration::from_secs(if started { 12 } else { 0 }));
+                self.draw();
             }
             Hit::Month(n) => {
                 self.view.calendar.advance(n);

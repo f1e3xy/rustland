@@ -11,7 +11,8 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/f1e3xy/rustland/releases/latest/download/Rustland.exe">Download for Windows x64</a> ·
+  <a href="https://github.com/f1e3xy/rustland/releases/latest/download/Rustland-Setup.exe">Windows x64 Setup</a> ·
+  <a href="https://github.com/f1e3xy/rustland/releases/latest/download/Rustland.exe">Portable EXE</a> ·
   <a href="#get-started">Get started</a> ·
   <a href="#compact-view">Compact view</a> ·
   <a href="#live-stats">Stats</a> ·
@@ -26,9 +27,14 @@ Rustland sits above your windows on the primary display. Click the pill to expan
 
 ## Get started
 
-[Download Rustland.exe](https://github.com/f1e3xy/rustland/releases/latest/download/Rustland.exe), put it in a folder you intend to keep and double-click it. To upgrade, quit Rustland from the tray first and replace the previous executable. [Release notes and SHA-256 checksum](https://github.com/f1e3xy/rustland/releases/latest). Look at the top center of the primary screen. If you're in a fullscreen game or video, switch out of fullscreen to see the island.
+Quit any running copy from the tray before upgrading. Choose one of these downloads for Windows x64.
 
-**Launch at startup is on by default.** Turn it off in **Settings → Behavior** if you prefer to start Rustland manually. No administrator access is needed.
+- **[Rustland-Setup.exe](https://github.com/f1e3xy/rustland/releases/latest/download/Rustland-Setup.exe)** installs for your Windows account and adds a Start menu shortcut. On Ryzen PCs, Setup offers an optional CPU temperature component. It downloads the monitoring SDK from AMD, verifies it and opens AMD's installer if needed. Review AMD's license and approve the Windows prompts. The signed AMD utility registers the V32 driver to start with Windows.
+- **[Rustland.exe](https://github.com/f1e3xy/rustland/releases/latest/download/Rustland.exe)** runs from the folder where you save it. The portable version uses an existing monitoring SDK or MSI Afterburner. All other features work without these tools.
+
+[Release notes and SHA-256 checksums](https://github.com/f1e3xy/rustland/releases/latest). Look at the top center of the primary screen. If you're in a fullscreen game or video, switch out of fullscreen to see the island.
+
+**Launch at startup is on by default.** Turn it off in **Settings → Behavior** if you prefer to start Rustland manually. The island runs as a normal user. The optional AMD sensor reader requires administrator approval each time you start it.
 
 ### Build from this repository
 
@@ -42,7 +48,9 @@ Copy-Item .\target\release\rustland.exe .\Rustland.exe
 .\Rustland.exe
 ```
 
-The copy beside the source stays in place when you clean the Cargo build directory.
+The copy beside the source stays in place when you clean the Cargo build directory. To build AMD support, install [AMD Ryzen Master Monitoring SDK 3.1.1.5478](https://www.amd.com/en/developer/ryzen-master-monitoring-sdk.html) before compiling. If the SDK is outside its default directory, set `RUSTLAND_RYZEN_SDK` to the folder containing `include`. Without the headers the build supports Afterburner only. The SDK libraries and drivers are never bundled.
+
+For the Windows installer, build the AMD-enabled release above and run `makensis installer\setup.nsi` with NSIS 3.13. The output is `target\release\Rustland-Setup.exe`.
 
 ## Compact view
 
@@ -73,18 +81,22 @@ Open **Stats** for recent usage charts. Click **Customize compact stats** to cho
 | Reading | What it measures |
 | --- | --- |
 | CPU | Busy time across processors reported by Windows. |
-| CPU temperature | Live CPU reading from MSI Afterburner in °C. If only individual cores are available, Stats labels the hottest core. |
+| CPU temperature | Live °C reading from AMD's monitoring SDK or MSI Afterburner. If Afterburner supplies only individual cores, Stats labels the hottest core. |
 | GPU | Utilization of the busiest engine across GPUs, summed across processes per engine. A dash means the Windows GPU counters have no reading yet or the driver doesn't expose them. |
 | RAM | Used physical memory as a percentage and used versus total capacity. |
 | Download and upload | Current received and sent bytes per second. Active physical network adapters take priority over virtual ones. Local traffic counts too. This is a throughput monitor, not a speed test. |
 
 ### Show CPU temperature
 
-1. Run MSI Afterburner and enable **CPU temperature** under its **Settings → Monitoring** tab. Leave Afterburner running in the background.
-2. Open **Stats** in Rustland to see the temperature to one decimal place. The compact **TEMP** field rounds to whole degrees.
-3. Choose **Settings → Monitoring → CPU temperature (°C)** to show or hide the field. Choose **Stats** as the compact view to keep it visible while music plays.
+<p align="center">
+  <img src="docs/images/start-amd.png" width="370" alt="Start AMD sensor action in the Stats tab">
+</p>
 
-Rustland reads Afterburner's monitoring data in read-only mode. It doesn't start Afterburner or change its settings. If the sensor is missing or the last update is over 15 seconds old, Rustland shows a dash and checks again at the next interval. Other metrics work without Afterburner.
+**On Ryzen** select **AMD Ryzen CPU temperature** in Setup. In Rustland open **Stats → Start AMD sensor (admin)** and approve the Windows prompt. The temperature row shows **AMD Ryzen Master SDK** when connected. You can close MSI Afterburner and the Ryzen Master desktop app. The separate Rustland reader polls once per second, sends only a temperature and timestamp to the island and exits when you quit Rustland. The next time you open Rustland, start the reader again from Stats. Rustland never changes tuning settings.
+
+**With MSI Afterburner** enable **CPU temperature** in Afterburner's **Settings → Monitoring** and leave it running. Rustland can use this source when AMD readings are unavailable. Missing or stale readings show a dash. If the AMD installation was interrupted, run Setup again to retry.
+
+**Settings → Monitoring → CPU temperature (°C)** controls the compact **TEMP** field. Select **Stats** as the compact mode to keep it visible during playback. Stats shows one decimal place and the pill shows whole degrees.
 
 ## RustyBar batteries
 
@@ -165,7 +177,7 @@ Changes apply immediately. Rustland scales with display DPI and limits the panel
 - **Right-click the island or tray icon** to open Stats, Battery, Calendar or Settings, refresh batteries, toggle hiding or automatic collapse, choose a timer duration, or quit Rustland.
 - Preferences are stored in `%LOCALAPPDATA%\Rustland\settings.ini`. An **Unsaved** label means Windows couldn't write those preferences. The selected month and active countdown are temporary.
 - Startup uses the current user's `Rustland` value under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`. **Startup unavailable** means Windows couldn't apply that change.
-- To move Rustland, quit it and open the executable in its new location. To uninstall it, first switch off **Launch at startup**, then quit and delete the executable. Delete the settings folder if you also want to remove preferences.
+- Quit Rustland and remove the installed version from **Windows Settings → Apps**. For portable copies, switch off **Launch at startup**, quit and delete the executable. Uninstalling Rustland keeps your preferences and leaves AMD's SDK and driver in place. You can manage AMD software separately in Windows Settings.
 
 ## Development
 
@@ -177,7 +189,7 @@ cargo clippy --release --locked --all-targets -- -D warnings
 cargo test --release --locked
 ```
 
-The optional hardware tests need an interactive Windows session with an audio output device. They sample counters and battery devices, then exercise volume and mute using a private silent audio session and check that the master volume stays unchanged.
+The optional hardware tests need an interactive Windows session with an audio output device. Start Rustland and its AMD sensor first for the `live_ryzen` test. Other tests sample counters and battery devices, then exercise volume and mute using a private silent audio session and check that the master volume stays unchanged.
 
 ```powershell
 cargo test --release --locked -- --ignored --nocapture --test-threads=1
