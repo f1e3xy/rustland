@@ -32,6 +32,11 @@ pub enum Hit {
     Focus,
     Mute,
     Slider,
+    Mixer,
+    Refresh,
+    Page(i32),
+    Preferences(bool),
+    Customize,
 }
 #[derive(Default, Clone, Copy, PartialEq, Eq)]
 pub enum Notice {
@@ -44,6 +49,12 @@ pub enum Notice {
 #[derive(Default)]
 pub struct View {
     pub clock: String,
+    pub history: crate::metrics::History,
+    pub devices: crate::models::Snapshot,
+    pub scanning: bool,
+    pub page: usize,
+    pub monitor_settings: bool,
+    pub mixer: crate::mixer::Mixer,
     pub date: String,
     pub night: bool,
     pub volume: Option<Volume>,
@@ -72,10 +83,12 @@ pub fn countdown(t: u32) -> String {
 impl View {
     pub fn dimensions(&self) -> (f32, f32, f32) {
         let compact = match self.notice {
-            Notice::Volume => 226.,
+            Notice::Volume => 264.,
             Notice::Done => 196.,
             _ if self.remaining.is_some() => 158.,
-            _ if self.song.is_some() && !self.prefs.clock_first => 244.,
+            _ if self.stats_visible() => self.stats_width(),
+            _ if self.prefs.compact == 3 => self.power_width(),
+            _ if self.song.is_some() && self.prefs.compact == 0 => 244.,
             _ if self.prefs.half => 192.,
             _ => 166.,
         };
@@ -100,6 +113,9 @@ impl View {
                 if (x - cx).hypot(y - 104.) <= 23. {
                     return button;
                 }
+            }
+            if (171. ..=211.).contains(&y) && (14. ..=350.).contains(&x) {
+                return Hit::Mixer;
             }
             if (133. ..=171.).contains(&y) {
                 return match x {
@@ -162,8 +178,16 @@ impl View {
         let mid = w / 2.;
         match self.notice {
             Notice::Volume => {
-                self.speaker(c, 26., 20., WHITE);
-                self.level(c, 48., w - 62., 20.);
+                self.speaker(c, 23., 20., WHITE);
+                c.text(
+                    &self.mixer.label,
+                    [38., 0., 82., 40.],
+                    12.5,
+                    true,
+                    false,
+                    WHITE,
+                );
+                self.level(c, 125., w - 59., 20.);
             }
             Notice::Done => {
                 timer_icon(c, 26., 20., self.accent());
@@ -199,7 +223,11 @@ impl View {
                         WHITE,
                     );
                     self.wave(c, mid + 49., 20.);
-                } else if let Some(song) = self.song.as_ref().filter(|_| !self.prefs.clock_first) {
+                } else if self.stats_visible() {
+                    self.stats_pill(c, w);
+                } else if self.prefs.compact == 3 {
+                    self.power_pill(c, w);
+                } else if let Some(song) = self.song.as_ref().filter(|_| self.prefs.compact == 0) {
                     self.art(c, 8., 7., 26.);
                     c.text(
                         &song.title,
@@ -248,6 +276,47 @@ impl View {
         }
     }
     pub fn expanded(&self, c: &Canvas) {
+        c.rect(
+            [19., 176., 326., 29.],
+            11.,
+            if self.hover == Hit::Mixer {
+                0x22ffffff
+            } else {
+                0x0effffff
+            },
+        );
+        let scope = match self.mixer.target {
+            crate::mixer::Target::Follow => "Auto",
+            crate::mixer::Target::System => "Master",
+            _ => "App",
+        };
+        c.text(
+            &format!("Volume  ·  {scope}"),
+            [28., 175., 124., 30.],
+            12.5,
+            true,
+            false,
+            GREY,
+        );
+        let name = if self.mixer.label.is_empty() {
+            "Choose app"
+        } else {
+            &self.mixer.label
+        };
+        let label = if self.volume.is_none() && name != "Choose app" {
+            format!("{name} unavailable")
+        } else {
+            name.to_string()
+        };
+        c.text(
+            &label,
+            [154., 175., 161., 30.],
+            13.,
+            true,
+            true,
+            self.accent(),
+        );
+        c.polygon(&[(319., 188.), (329., 188.), (324., 194.)], GREY);
         self.art(c, 20., 19., 54.);
         let (line1, line2) = if let Some(s) = &self.song {
             let fallback = if self.playing {

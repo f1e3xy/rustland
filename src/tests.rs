@@ -40,6 +40,10 @@ fn render_states() {
             muted: false,
         }),
         night: true,
+        mixer: crate::mixer::Mixer {
+            label: "Choose app".into(),
+            ..Default::default()
+        },
         calendar: Calendar {
             month: Month {
                 year: 2026,
@@ -61,12 +65,15 @@ fn render_states() {
             c.save(&format!("{folder}/{name}.png"));
         }
     };
+    v.prefs.compact = 1;
     save(&v, "idle", 2.);
     v.battery = Some((82, true));
     save(&v, "battery", 2.);
     v.battery = None;
     v.progress = 1.;
-    save(&v, "open", 1.);
+    let vol = v.volume.take();
+    save(&v, "open", 2.);
+    v.volume = vol;
     save(&v, "open2", 2.);
     v.tab = Tab::Calendar;
     save(&v, "calendar", 2.);
@@ -97,6 +104,7 @@ fn render_states() {
         title: "Midnight Ride".into(),
         artist: "The Satellites".into(),
     });
+    v.mixer.label = "Spotify".into();
     v.playing = true;
     v.phase = 0.12;
     save(&v, "music", 2.);
@@ -110,6 +118,40 @@ fn render_states() {
     save(&v, "volume", 2.);
     v.notice = Notice::Done;
     save(&v, "done", 2.);
+    v.notice = Notice::None;
+    v.remaining = None;
+    for i in 0..40 {
+        let wave = (i as f64 * 0.75).sin();
+        v.history.add(crate::metrics::Sample {
+            cpu: Some(24. + wave * 13.),
+            gpu: Some(43. + (i as f64 * 0.47).cos() * 25.),
+            ram: Some(61. + wave * 2.),
+            total: 16.,
+            used: 9.5,
+            network: Some((
+                3_500_000. + wave * 2_300_000.,
+                350_000. + (i as f64 * 1.73).cos() * 245_000.,
+            )),
+        });
+    }
+    v.prefs.compact = 2;
+    save(&v, "stats-pill", 2.);
+    v.progress = 1.;
+    v.tab = Tab::Stats;
+    save(&v, "stats", 2.);
+    v.tab = Tab::Settings;
+    v.monitor_settings = true;
+    save(&v, "monitor", 2.);
+    v.devices = crate::models::Snapshot::empty(true);
+    v.devices.sort();
+    v.tab = Tab::Devices;
+    save(&v, "devices", 2.);
+    v.progress = 0.;
+    v.prefs.compact = 3;
+    save(&v, "power-pill", 2.);
+    v.prefs.fields = 127;
+    v.prefs.compact = 2;
+    save(&v, "all-fields", 1.);
 }
 
 #[test]
@@ -136,17 +178,46 @@ fn live_services() {
     use crate::system::{Services, Update};
     use std::time::{Duration, Instant};
     let _engine = Engine::start();
-    let services = Services::start(0);
-    let deadline = Instant::now() + Duration::from_secs(4);
+    let services = Services::start(0, Default::default());
+    let deadline = Instant::now() + Duration::from_secs(12);
+    let mut sampled = false;
+    let mut battery = false;
     let (mut audio, mut media, mut art) = (false, false, false);
     while let Ok(event) = services
         .events
         .recv_timeout(deadline.saturating_duration_since(Instant::now()))
     {
         match event {
-            Update::Audio(Some(v)) => {
+            Update::Sample(s) => {
+                if !sampled {
+                    println!(
+                        "Metrics ready: CPU={} GPU={} RAM={} network={}",
+                        s.cpu.is_some(),
+                        s.gpu.is_some(),
+                        s.ram.is_some(),
+                        s.network.is_some()
+                    );
+                }
+                sampled = s.cpu.is_some() && s.ram.is_some() && s.network.is_some();
+            }
+            Update::Batteries(s) => {
+                battery = true;
+                println!(
+                    "Battery scan complete: {} devices, {} with no reading",
+                    s.devices.len(),
+                    s.no_battery_seen
+                );
+            }
+            Update::Audio(mix) => {
                 audio = true;
-                assert!(v.level <= 100);
+                println!(
+                    "Mixer found {} apps. Matched current session: {}",
+                    mix.apps.len(),
+                    mix.volume.is_some()
+                );
+                if let Some(v) = mix.volume {
+                    assert!(v.level <= 100);
+                }
             }
             Update::Track(Some(_), bytes) => {
                 media = true;
@@ -165,7 +236,8 @@ fn live_services() {
         }
     }
     println!("Audio endpoint {audio}, media session {media}, album art {art}");
-    assert!(audio);
+    assert!(audio && sampled);
+    println!("Battery scan finished within test window: {battery}");
 }
 #[test]
 fn panel_controls() {
@@ -173,7 +245,7 @@ fn panel_controls() {
         progress: 1.,
         ..Default::default()
     };
-    assert_eq!(v.hit(150., 28.), Hit::Tab(Tab::Calendar));
+    assert_eq!(v.hit(210., 28.), Hit::Tab(Tab::Calendar));
     v.tab = Tab::Calendar;
     assert_eq!(v.hit(330., 131.), Hit::Month(1));
     assert_eq!(v.hit(293., 131.), Hit::Month(-1));
@@ -184,7 +256,7 @@ fn panel_controls() {
         (227., 92., Setting::Theme, 1),
         (320., 124., Setting::Size, 2),
         (230., 156., Setting::Position, 1),
-        (300., 188., Setting::Compact, 1),
+        (220., 188., Setting::Compact, 1),
         (184., 246., Setting::Time, 0),
         (316., 278., Setting::Week, 1),
         (310., 310., Setting::Duration, 3),
@@ -195,13 +267,34 @@ fn panel_controls() {
         (321., 467., Setting::Toast, 0),
         (321., 492., Setting::Startup, 0),
     ] {
-        assert_eq!(v.hit(x, y), Hit::Choose(s, i));
+        assert_eq!(v.hit(x, y + 39.), Hit::Choose(s, i));
         v.prefs.choose(s, i);
     }
-    assert!(v.prefs.hover && v.prefs.half && v.prefs.clock_first && !v.prefs.motion);
+    assert!(v.prefs.hover && v.prefs.half && v.prefs.compact == 1 && !v.prefs.motion);
     assert_eq!(v.prefs.minutes, 50);
     assert!(!v.prefs.startup);
     v.prefs.choose(Setting::Reset, 0);
     assert!(v.prefs.startup);
     assert_eq!(v.prefs, Default::default());
+}
+#[test]
+fn monitoring_controls() {
+    let mut v = View {
+        tab: Tab::Settings,
+        progress: 1.,
+        monitor_settings: true,
+        ..Default::default()
+    };
+    assert_eq!(v.hit(96., 28.), Hit::Tab(Tab::Stats));
+    assert_eq!(v.hit(151., 28.), Hit::Tab(Tab::Devices));
+    assert_eq!(v.hit(280., 65.), Hit::Preferences(true));
+    assert_eq!(v.hit(320., 187.), Hit::Choose(Setting::Field(0), 0));
+    v.prefs.choose(Setting::Field(0), 0);
+    assert_eq!(v.prefs.fields, 30);
+    assert_eq!(v.prefs.compact, 2);
+    v.prefs.fields = 2;
+    v.prefs.choose(Setting::Field(1), 0);
+    assert_eq!(v.prefs.fields, 2);
+    v.tab = Tab::Media;
+    assert_eq!(v.hit(150., HEADER + 190.), Hit::Mixer);
 }

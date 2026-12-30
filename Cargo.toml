@@ -1,18 +1,23 @@
 [package]
 name = "rustland"
-version = "0.2.1"
+version = "0.3.0"
 edition = "2024"
 description = "A compact Windows desktop island for media, volume, focus timers and a calendar"
 repository = "https://github.com/f1e3xy/rustland"
 readme = "README.md"
 
 [dependencies]
+windows-future = "0.3.2"
 windows-registry = "0.6.1"
 windows = { version = "0.62.2", features = [
+  "Devices_Bluetooth_GenericAttributeProfile", "Devices_Enumeration", "Foundation",
+  "Win32_Devices_DeviceAndDriverInstallation", "Win32_Devices_HumanInterfaceDevice", "Win32_Devices_Properties", "Win32_Security",
+  "Win32_Storage_FileSystem", "Win32_System_IO", "Win32_System_Power", "Win32_System_Threading", "Win32_UI_Input_XboxController",
   "Media_Control", "Storage_Streams", "Win32_Media_Audio_Endpoints",
   "Win32_System_Com_StructuredStorage", "Win32_System_Variant", "Win32_System_WinRT"
 ] }
 windows-sys = { version = "0.61.2", features = [
+  "Win32_System_Threading","Win32_System_Performance","Win32_NetworkManagement_IpHelper","Win32_NetworkManagement_Ndis","Win32_Storage_Packaging_Appx",
   "Win32_Graphics_Gdi", "Win32_Graphics_GdiPlus", "Win32_System_LibraryLoader",
   "Win32_System_Diagnostics_Debug", "Win32_System_Com", "Win32_System_Power", "Win32_System_SystemInformation", "Win32_UI_HiDpi",
   "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"

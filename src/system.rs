@@ -1,8 +1,7 @@
 use std::{
-    ptr::null,
     sync::mpsc::{self, Receiver, RecvTimeoutError, Sender},
     thread,
-    time::{Duration, Instant},
+    time::Duration,
 };
 use windows::{
     Media::Control::{
@@ -11,20 +10,12 @@ use windows::{
         GlobalSystemMediaTransportControlsSessionPlaybackStatus as Status,
     },
     Storage::Streams::{Buffer, DataReader, InputStreamOptions},
-    Win32::{
-        Media::Audio::{
-            Endpoints::IAudioEndpointVolume, IMMDeviceEnumerator, MMDeviceEnumerator, eMultimedia,
-            eRender,
-        },
-        System::{
-            Com::{CLSCTX_ALL, CoCreateInstance},
-            WinRT::{RO_INIT_MULTITHREADED, RoInitialize, RoUninitialize},
-        },
-    },
+    Win32::System::WinRT::{RO_INIT_MULTITHREADED, RoInitialize, RoUninitialize},
     core::Result,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_APP};
 
+use crate::{collector, metrics, mixer, models::Snapshot, prefs::Prefs};
 pub const UPDATE: u32 = WM_APP + 1;
 #[derive(Default, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Volume {
@@ -37,7 +28,10 @@ pub struct Song {
     pub artist: String,
 }
 pub enum Update {
-    Audio(Option<Volume>),
+    Audio(mixer::Mixer),
+    Sample(metrics::Sample),
+    Batteries(Box<Snapshot>),
+    Scanning,
     Track(Option<Song>, Option<Vec<u8>>),
     Playing(bool),
 }
@@ -54,11 +48,13 @@ pub enum Audio {
 }
 pub struct Services {
     pub events: Receiver<Update>,
-    pub audio: Sender<Audio>,
+    pub audio: Sender<mixer::Request>,
+    pub monitor: Sender<u64>,
+    pub batteries: Sender<(u64, bool)>,
     pub media: Sender<Transport>,
 }
 impl Services {
-    pub fn start(hwnd: usize) -> Self {
+    pub fn start(hwnd: usize, prefs: Prefs) -> Self {
         let (tx, events) = mpsc::channel();
         let (audio, a) = mpsc::channel();
         let (media, m) = mpsc::channel();
@@ -69,11 +65,39 @@ impl Services {
                 }
             }
         };
+        let (monitor, rx) = mpsc::channel();
+        let (batteries, commands) = mpsc::channel();
+        let deliver = post.clone();
+        thread::spawn(move || metrics::run(rx, prefs.interval, |s| deliver(Update::Sample(s))));
+        let deliver = post.clone();
+        thread::spawn(move || {
+            apartment(|| {
+                let (mut secs, mut preview) = (prefs.scan, prefs.preview);
+                loop {
+                    deliver(Update::Scanning);
+                    let snapshot = collector::collect(preview);
+                    deliver(Update::Batteries(Box::new(snapshot)));
+                    match commands.recv_timeout(Duration::from_secs(secs)) {
+                        Ok(request) => {
+                            (secs, preview) = request;
+                            while let Ok(next) = commands.try_recv() {
+                                (secs, preview) = next;
+                            }
+                        }
+                        Err(RecvTimeoutError::Disconnected) => break,
+                        Err(RecvTimeoutError::Timeout) => (),
+                    }
+                }
+            })
+        });
         let notify = post.clone();
-        thread::spawn(move || apartment(|| sound(a, notify)));
-        thread::spawn(move || apartment(|| music(m, post)));
+        let origin = audio.clone();
+        thread::spawn(move || apartment(|| mixer::run(a, notify)));
+        thread::spawn(move || apartment(|| music(m, origin, post)));
         Self {
             events,
+            monitor,
+            batteries,
             audio,
             media,
         }
@@ -84,73 +108,6 @@ fn apartment(f: impl FnOnce()) {
         if RoInitialize(RO_INIT_MULTITHREADED).is_ok() {
             f();
             RoUninitialize();
-        }
-    }
-}
-fn endpoint() -> Result<IAudioEndpointVolume> {
-    unsafe {
-        let devices: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
-        devices
-            .GetDefaultAudioEndpoint(eRender, eMultimedia)?
-            .Activate(CLSCTX_ALL, None)
-    }
-}
-fn read_volume(device: &IAudioEndpointVolume) -> Result<Volume> {
-    unsafe {
-        Ok(Volume {
-            level: (device.GetMasterVolumeLevelScalar()? * 100.).round() as u8,
-            muted: device.GetMute()?.as_bool(),
-        })
-    }
-}
-fn sound(rx: Receiver<Audio>, post: impl Fn(Update)) {
-    let mut previous = None;
-    let mut device = endpoint().ok();
-    let mut refreshed = Instant::now();
-    loop {
-        let volume = device.as_ref().and_then(|d| read_volume(d).ok());
-        if volume != previous {
-            post(Update::Audio(volume));
-            previous = volume;
-        }
-        let command = match rx.recv_timeout(Duration::from_millis(500)) {
-            Err(RecvTimeoutError::Disconnected) => break,
-            Err(RecvTimeoutError::Timeout) => None,
-            Ok(c) => Some(c),
-        };
-        if refreshed.elapsed() >= Duration::from_secs(5) || command.is_some() && volume.is_none() {
-            device = endpoint().ok();
-            refreshed = Instant::now();
-        }
-        if let (Some(d), Some(c)) = (&device, command) {
-            unsafe {
-                match c {
-                    Audio::Level(_) | Audio::Adjust(_) => {
-                        let v = match c {
-                            Audio::Level(v) => v,
-                            Audio::Adjust(steps) => {
-                                let Ok(current) = read_volume(d) else {
-                                    continue;
-                                };
-                                (current.level as i32 + steps).clamp(0, 100) as u8
-                            }
-                            _ => unreachable!(),
-                        };
-                        if d.SetMasterVolumeLevelScalar(v.min(100) as f32 / 100., null())
-                            .is_ok()
-                            && v > 0
-                            && d.GetMute().is_ok_and(|m| m.as_bool())
-                        {
-                            let _ = d.SetMute(false, null());
-                        }
-                    }
-                    Audio::Mute => {
-                        if let Ok(m) = d.GetMute() {
-                            let _ = d.SetMute(!m.as_bool(), null());
-                        }
-                    }
-                }
-            }
         }
     }
 }
@@ -168,9 +125,10 @@ fn thumbnail(props: &Properties) -> Result<Vec<u8>> {
     DataReader::FromBuffer(&buf)?.ReadBytes(&mut bytes)?;
     Ok(bytes)
 }
-fn music(rx: Receiver<Transport>, post: impl Fn(Update)) {
+fn music(rx: Receiver<Transport>, origin: Sender<mixer::Request>, post: impl Fn(Update)) {
     let mut manager = None;
     let mut previous = None;
+    let mut last_source = String::new();
     let mut was_playing = false;
     let mut command = None;
     loop {
@@ -178,6 +136,16 @@ fn music(rx: Receiver<Transport>, post: impl Fn(Update)) {
             manager = Manager::RequestAsync().and_then(|op| op.join()).ok();
         }
         let session = manager.as_ref().and_then(|m| m.GetCurrentSession().ok());
+        let source = session
+            .as_ref()
+            .and_then(|s| s.SourceAppUserModelId().ok())
+            .map(|id| id.to_string_lossy())
+            .unwrap_or_default();
+        if source != last_source {
+            let _ = origin.send(mixer::Request::Source(source.clone()));
+            command = None;
+            last_source = source;
+        }
         let mut playing = false;
         let mut song = None;
         let mut cover = None;

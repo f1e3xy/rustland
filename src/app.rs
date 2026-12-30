@@ -1,6 +1,7 @@
 use crate::{
     calendar::Month,
     drawing::Cover,
+    mixer::{Request, Target},
     panels::{Setting, Tab},
     prefs::Prefs,
     system::*,
@@ -82,9 +83,11 @@ impl App {
         }
         let mut app = Self {
             hwnd,
-            services: Services::start(hwnd as usize),
+            services: Services::start(hwnd as usize, prefs),
             view: View {
                 prefs,
+                devices: crate::collector::initial_snapshot(prefs.preview),
+                scanning: true,
                 startup_failed,
                 ..View::default()
             },
@@ -125,7 +128,7 @@ impl App {
         let scale = unsafe { GetDpiForWindow(self.hwnd) } as f32 / 96.;
         let bounds = work_area();
         let fit = ((bounds.bottom - bounds.top) as f32 / (Tab::Settings.height() + 24.))
-            .min((bounds.right - bounds.left) as f32 / 404.);
+            .min((bounds.right - bounds.left) as f32 / (self.view.stats_width().max(364.) + 40.));
         self.scale = (scale.clamp(1., 5.) * self.view.prefs.scale()).min(fit.max(0.5));
         self.view.phase = self.start.elapsed().as_secs_f32();
         let c = self.view.render(self.scale);
@@ -215,7 +218,7 @@ impl App {
         };
         let (remaining, finished) = self.focus.tick(Instant::now());
         let dirty = changed_date
-            || (self.expanded && self.view.tab == Tab::Calendar)
+            || (self.expanded && matches!(self.view.tab, Tab::Calendar | Tab::Devices))
             || self.view.clock != clock
             || self.view.battery != battery
             || remaining != self.view.remaining;
@@ -247,18 +250,64 @@ impl App {
         self.timer(TOAST, ms);
     }
     fn updates(&mut self) {
+        let mut dirty = false;
         while let Ok(event) = self.services.events.try_recv() {
             match event {
-                Update::Audio(v) => {
+                Update::Sample(sample) => {
+                    self.view.history.add(sample);
+                    dirty |= if self.expanded {
+                        self.view.tab == Tab::Stats
+                    } else {
+                        self.view.stats_visible()
+                    };
+                    continue;
+                }
+                Update::Batteries(snapshot) => {
+                    if snapshot.demo != self.view.prefs.preview {
+                        continue;
+                    }
+                    self.view.scanning = false;
+                    self.view.page = self
+                        .view
+                        .page
+                        .min(snapshot.devices.len().saturating_sub(1) / 5);
+                    let summary = crate::collector::summarize_for_tooltip(&snapshot);
+                    let sample = if snapshot.demo { "Demo · " } else { "" };
+                    crate::tray_text(
+                        self.hwnd,
+                        windows_sys::Win32::UI::Shell::NIM_MODIFY,
+                        &format!(
+                            "Rustland · {sample}{summary}\n{} Bluetooth · {} wireless · {} ms",
+                            snapshot.bt_with_battery,
+                            snapshot.wireless_with_battery,
+                            snapshot.scan_ms
+                        ),
+                    );
+                    self.view.devices = *snapshot;
+                }
+                Update::Scanning => self.view.scanning = true,
+                Update::Audio(mix) => {
+                    let v = mix.volume;
                     if self.view.volume.is_some()
                         && v.is_some()
+                        && v != self.view.volume
+                        && self.view.mixer.label == mix.label
                         && !self.expanded
                         && self.view.prefs.toast
                         && self.view.notice != Notice::Done
                     {
                         self.notice(Notice::Volume, 1450);
                     }
+                    if (mix.target != self.view.mixer.target || mix.label != self.view.mixer.label)
+                        && self.dragging
+                    {
+                        self.dragging = false;
+                        unsafe {
+                            ReleaseCapture();
+                        }
+                    }
                     self.view.volume = v;
+                    self.view.mixer = mix;
                 }
                 Update::Track(s, bytes) => {
                     self.view.song = s;
@@ -266,8 +315,11 @@ impl App {
                 }
                 Update::Playing(p) => self.view.playing = p,
             }
+            dirty = true;
         }
-        self.draw();
+        if dirty {
+            self.draw();
+        }
     }
     fn expand(&mut self, open: bool) {
         if self.expanded == open {
@@ -275,9 +327,15 @@ impl App {
         }
         self.cancel(HOVER);
         if open {
-            if self.view.tab == Tab::Settings {
-                self.view.tab = Tab::Media;
-            }
+            self.view.tab = if self.view.remaining.is_some() || self.view.notice == Notice::Volume {
+                Tab::Media
+            } else if self.view.prefs.compact == 3 {
+                Tab::Devices
+            } else if self.view.stats_visible() {
+                Tab::Stats
+            } else {
+                Tab::Media
+            };
             self.view.calendar.browsing = None;
             self.view.notice = Notice::None;
             self.cancel(TOAST);
@@ -334,7 +392,83 @@ impl App {
         self.view.hit(x, y) == Hit::Outside
     }
     fn audio(&self, command: Audio) {
-        let _ = self.services.audio.send(command);
+        if self.view.volume.is_some() {
+            let mix = &self.view.mixer;
+            let _ = self.services.audio.send(Request::Change(
+                mix.target.clone(),
+                mix.label.clone(),
+                command,
+            ));
+        }
+    }
+    fn refresh(&mut self) {
+        self.view.scanning = true;
+        let _ = self
+            .services
+            .batteries
+            .send((self.view.prefs.scan, self.view.prefs.preview));
+        self.draw();
+    }
+    fn page(&mut self, n: i32) {
+        let pages = self.view.devices.devices.len().div_ceil(5).max(1);
+        self.view.page = (self.view.page as i32 + n).rem_euclid(pages as i32) as usize;
+        self.draw();
+    }
+    fn mixer_menu(&mut self) {
+        self.menu = true;
+        let mix = &self.view.mixer;
+        let mut items = vec![("Follow media app".to_string(), Target::Follow)];
+        for name in &mix.apps {
+            items.push((name.replace('&', "&&"), Target::App(name.clone())));
+        }
+        items.push(("System volume".into(), Target::System));
+        let choice = unsafe {
+            let menu = CreatePopupMenu();
+            for (i, (title, target)) in items.iter().enumerate() {
+                if i == 1 || i == items.len() - 1 {
+                    AppendMenuW(menu, MF_SEPARATOR, 0, null());
+                }
+                let s: Vec<_> = title.encode_utf16().chain([0]).collect();
+                AppendMenuW(
+                    menu,
+                    if *target == mix.target {
+                        MF_CHECKED
+                    } else {
+                        MF_STRING
+                    },
+                    i + 1,
+                    s.as_ptr(),
+                );
+            }
+            let mut p = POINT::default();
+            GetCursorPos(&mut p);
+            SetForegroundWindow(self.hwnd);
+            let selected = TrackPopupMenu(
+                menu,
+                TPM_RETURNCMD | TPM_RIGHTBUTTON,
+                p.x,
+                p.y,
+                0,
+                self.hwnd,
+                null(),
+            );
+            DestroyMenu(menu);
+            PostMessageW(self.hwnd, WM_NULL, 0, 0);
+            selected
+        };
+        self.menu = false;
+        if choice > 0
+            && let Some((_, target)) = items.get(choice as usize - 1)
+        {
+            self.view.volume = None;
+            let _ = self.services.audio.send(Request::Select(target.clone()));
+        }
+        self.updates();
+        if self.outside() {
+            self.leave();
+        } else {
+            self.draw();
+        }
     }
     fn transport(&self, command: Transport) {
         if self.view.song.is_some() {
@@ -374,6 +508,21 @@ impl App {
         match self.view.hit(x, y) {
             Hit::Outside | Hit::Blank => (),
             Hit::Tab(tab) => self.tab(tab),
+            Hit::Mixer => self.mixer_menu(),
+            Hit::Refresh => {
+                if !self.view.scanning {
+                    self.refresh();
+                }
+            }
+            Hit::Page(n) => self.page(n),
+            Hit::Preferences(monitor) => {
+                self.view.monitor_settings = monitor;
+                self.draw();
+            }
+            Hit::Customize => {
+                self.view.monitor_settings = true;
+                self.tab(Tab::Settings);
+            }
             Hit::Month(n) => {
                 self.view.calendar.advance(n);
                 self.draw();
@@ -384,7 +533,28 @@ impl App {
             }
             Hit::Choose(setting, i) => {
                 let previous = self.view.prefs.startup;
+                let old = self.view.prefs;
                 self.view.prefs.choose(setting, i);
+                let prefs = self.view.prefs;
+                if prefs.interval != old.interval {
+                    self.view.history.0.clear();
+                    let _ = self.services.monitor.send(prefs.interval);
+                }
+                if prefs.preview != old.preview || prefs.scan != old.scan {
+                    if prefs.preview != old.preview {
+                        self.view.devices.devices.retain(|d| !d.demo);
+                        if prefs.preview {
+                            self.view
+                                .devices
+                                .devices
+                                .extend(crate::collector::demo_devices());
+                        }
+                        self.view.devices.demo = prefs.preview;
+                        self.view.devices.sort();
+                        self.view.page = 0;
+                    }
+                    self.refresh();
+                }
                 if matches!(setting, Setting::Startup | Setting::Reset) {
                     self.view.startup_failed =
                         crate::startup::set(self.view.prefs.startup).is_err();
@@ -395,6 +565,7 @@ impl App {
                 self.changed();
             }
             Hit::Body => self.expand(!self.expanded),
+            Hit::Slider | Hit::Mute if self.view.volume.is_none() => self.mixer_menu(),
             Hit::Slider => {
                 self.dragging = true;
                 unsafe {
@@ -512,7 +683,8 @@ impl App {
                             self.view.calendar.advance(-steps);
                             self.draw();
                         }
-                        (true, Tab::Settings) => (),
+                        (true, Tab::Devices) => self.page(-steps),
+                        (true, Tab::Settings | Tab::Stats) => (),
                         _ => self.audio(Audio::Adjust(steps * 2)),
                     }
                 }
@@ -561,6 +733,9 @@ impl App {
             );
             item(6, "Settings…", false);
             item(7, "Calendar", false);
+            item(8, "System stats", false);
+            item(9, "RustyBar batteries", false);
+            item(10, "Refresh batteries", false);
             line();
             item(2, "Hide in fullscreen", self.view.prefs.auto_hide);
             item(3, "Collapse on mouse leave", self.view.prefs.auto_close);
@@ -597,15 +772,17 @@ impl App {
                 self.hidden = !self.hidden;
                 self.visibility();
             }
-            6 | 7 => {
+            6..=9 => {
                 self.show();
                 self.expand(true);
-                self.tab(if selected == 6 {
-                    Tab::Settings
-                } else {
-                    Tab::Calendar
+                self.tab(match selected {
+                    6 => Tab::Settings,
+                    7 => Tab::Calendar,
+                    8 => Tab::Stats,
+                    _ => Tab::Devices,
                 });
             }
+            10 => self.refresh(),
             2 => self.view.prefs.choose(Setting::Hide, 0),
             3 => self.view.prefs.auto_close = !self.view.prefs.auto_close,
             4 => unsafe {
@@ -619,7 +796,7 @@ impl App {
         }
         self.updates();
         self.tick();
-        if matches!(selected, 6 | 7) && self.view.prefs.auto_close {
+        if matches!(selected, 6..=9) && self.view.prefs.auto_close {
             self.timer(LEAVE, 4500);
         } else if self.outside() {
             self.leave();

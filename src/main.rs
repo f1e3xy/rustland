@@ -2,7 +2,12 @@
 
 mod app;
 mod calendar;
+mod collector;
 mod drawing;
+mod metrics;
+mod mixer;
+mod models;
+mod monitor;
 mod panels;
 mod prefs;
 mod startup;
@@ -10,6 +15,7 @@ mod system;
 #[cfg(test)]
 mod tests;
 mod ui;
+mod wireless;
 
 use app::App;
 use std::{
@@ -32,6 +38,13 @@ thread_local! {
     static RESTART:Cell<u32>=const{Cell::new(0)};
 }
 fn tray(hwnd: HWND, action: u32) -> bool {
+    tray_text(
+        hwnd,
+        action,
+        "Rustland  ·  Click to show or hide. Right-click for options.",
+    )
+}
+fn tray_text(hwnd: HWND, action: u32, tip: &str) -> bool {
     unsafe {
         let mut data = NOTIFYICONDATAW {
             cbSize: size_of::<NOTIFYICONDATAW>() as _,
@@ -42,8 +55,7 @@ fn tray(hwnd: HWND, action: u32) -> bool {
             hIcon: LoadIconW(GetModuleHandleW(null()), 1usize as _),
             ..Default::default()
         };
-        let tip = "Rustland  ·  Click to show or hide. Right-click for calendar and settings.";
-        for (out, ch) in data.szTip.iter_mut().zip(tip.encode_utf16()) {
+        for (out, ch) in data.szTip.iter_mut().zip(tip.encode_utf16().take(127)) {
             *out = ch;
         }
         Shell_NotifyIconW(action, &data) != 0

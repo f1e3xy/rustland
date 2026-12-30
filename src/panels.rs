@@ -21,14 +21,18 @@ pub enum Tab {
     #[default]
     Media,
     Calendar,
+    Stats,
+    Devices,
     Settings,
 }
 impl Tab {
     pub fn height(self) -> f32 {
         match self {
-            Self::Media => HEADER + 184.,
+            Self::Media => HEADER + 218.,
             Self::Calendar => 384.,
-            Self::Settings => 523.,
+            Self::Settings => 562.,
+            Self::Stats => 350.,
+            Self::Devices => 458.,
         }
     }
 }
@@ -48,13 +52,22 @@ pub enum Setting {
     Toast,
     Startup,
     Reset,
+    Field(usize),
+    Interval,
+    Scan,
+    Preview,
 }
 use Setting::*;
 const ROWS: [(Setting, f32, &str, &[&str]); 13] = [
     (Theme, 92., "Color theme", &[]),
     (Size, 124., "Island size", &["85%", "100%", "115%"]),
     (Position, 156., "Position", &["Left", "Center", "Right"]),
-    (Compact, 188., "Compact view", &["Auto", "Clock"]),
+    (
+        Compact,
+        188.,
+        "Compact view",
+        &["Auto", "Clock", "Stats", "Power"],
+    ),
     (Time, 246., "Time format", &["12 hour", "24 hour"]),
     (Week, 278., "Week starts", &["Monday", "Sunday"]),
     (Duration, 310., "Focus timer", &["5m", "15m", "25m", "50m"]),
@@ -65,10 +78,30 @@ const ROWS: [(Setting, f32, &str, &[&str]); 13] = [
     (Toast, 467., "Show volume changes", &[]),
     (Startup, 492., "Launch at startup", &[]),
 ];
-const NAV: [(Tab, &str, f32, f32); 3] = [
-    (Tab::Media, "Media", 15., 85.),
-    (Tab::Calendar, "Calendar", 102., 104.),
-    (Tab::Settings, "Settings", 208., 98.),
+const NAV: [(Tab, &str, f32, f32); 5] = [
+    (Tab::Media, "Media", 12., 58.),
+    (Tab::Stats, "Stats", 71., 52.),
+    (Tab::Devices, "Battery", 124., 67.),
+    (Tab::Calendar, "Date", 192., 48.),
+    (Tab::Settings, "Settings", 241., 72.),
+];
+const MONITOR: [(Setting, f32, &str, &[&str]); 11] = [
+    (
+        Compact,
+        92.,
+        "Compact view",
+        &["Auto", "Clock", "Stats", "Power"],
+    ),
+    (Field(0), 148., "CPU usage", &[]),
+    (Field(1), 176., "GPU usage", &[]),
+    (Field(2), 204., "RAM usage", &[]),
+    (Field(3), 232., "Download speed", &[]),
+    (Field(4), 260., "Upload speed", &[]),
+    (Field(5), 288., "Lowest battery", &[]),
+    (Field(6), 316., "Clock", &[]),
+    (Interval, 350., "Stats update", &["1s", "2s", "5s"]),
+    (Scan, 415., "Battery scan", &["15s", "30s", "1m", "5m"]),
+    (Preview, 449., "Show sample batteries", &[]),
 ];
 const DURATIONS: [u32; 4] = [5, 15, 25, 50];
 impl Prefs {
@@ -77,7 +110,17 @@ impl Prefs {
             Theme => self.theme = i,
             Size => self.size = i,
             Position => self.position = i,
-            Compact => self.clock_first = i == 1,
+            Compact => self.compact = i,
+            Field(bit) => {
+                let fields = self.fields ^ (1 << bit);
+                if fields != 0 {
+                    self.fields = fields;
+                    self.compact = 2;
+                }
+            }
+            Interval => self.interval = [1, 2, 5][i],
+            Scan => self.scan = [15, 30, 60, 300][i],
+            Preview => self.preview = !self.preview,
             Time => self.half = i == 0,
             Week => self.monday = i == 0,
             Duration => self.minutes = DURATIONS[i],
@@ -95,7 +138,17 @@ impl Prefs {
             Theme => self.theme,
             Size => self.size,
             Position => self.position,
-            Compact => self.clock_first as usize,
+            Compact => self.compact,
+            Field(bit) => ((self.fields >> bit) & 1) as usize,
+            Interval => [1, 2, 5]
+                .iter()
+                .position(|n| *n == self.interval)
+                .unwrap_or(1),
+            Scan => [15, 30, 60, 300]
+                .iter()
+                .position(|n| *n == self.scan)
+                .unwrap_or(1),
+            Preview => self.preview as usize,
             Time => usize::from(!self.half),
             Week => usize::from(!self.monday),
             Duration => DURATIONS
@@ -128,33 +181,6 @@ fn chevron(c: &Canvas, x: f32, y: f32, d: f32, col: u32) {
         col,
     );
 }
-fn glyph(c: &Canvas, tab: Tab, x: f32, y: f32, col: u32) {
-    match tab {
-        Tab::Media => {
-            for (i, h) in [6., 13., 9., 5.].into_iter().enumerate() {
-                c.rect([x - 6.5 + i as f32 * 3.6, y - h / 2., 2.2, h], 1.1, col);
-            }
-        }
-        Tab::Calendar => {
-            for a in [-4., 4.] {
-                c.rect([x + a - 0.8, y - 7., 1.6, 4.], 0.8, col);
-            }
-            for a in [-5., -1., 5.] {
-                c.rect([x - 6.5, y + a, 13., 1.6], 0.8, col);
-            }
-            for a in [-6.5, 4.9] {
-                c.rect([x + a, y - 5., 1.6, 11.5], 0.8, col);
-            }
-            c.circle(x - 2.5, y + 2.7, 1.1, col);
-        }
-        Tab::Settings => {
-            for (a, b) in [(-4.5, 2.5), (0., -2.5), (4.5, 1.5)] {
-                c.rect([x - 6.5, y + a - 0.7, 13., 1.4], 0.7, col);
-                c.circle(x + b, y + a, 1.9, col);
-            }
-        }
-    }
-}
 impl View {
     pub fn accent(&self) -> u32 {
         PALETTES[self.prefs.theme][0]
@@ -174,6 +200,25 @@ impl View {
             return Hit::Blank;
         }
         match self.tab {
+            Tab::Devices => {
+                if (55. ..=101.).contains(&y) && x > 252. {
+                    return Hit::Refresh;
+                }
+                if y > 407. && self.devices.devices.len() > 5 {
+                    return if x < 130. {
+                        Hit::Page(-1)
+                    } else if x > 235. {
+                        Hit::Page(1)
+                    } else {
+                        Hit::Blank
+                    };
+                }
+            }
+            Tab::Stats => {
+                if y >= 304. {
+                    return Hit::Customize;
+                }
+            }
             Tab::Calendar => {
                 if (114. ..=149.).contains(&y) {
                     if (207. ..269.).contains(&x) {
@@ -188,11 +233,25 @@ impl View {
                 }
             }
             Tab::Settings => {
+                if (49. ..=86.).contains(&y) {
+                    return Hit::Preferences(x >= 182.);
+                }
+                let y = y - 39.;
                 if (51. ..=76.).contains(&y) && x >= 266. {
                     return Hit::Choose(Reset, 0);
                 }
-                for (s, cy, _, choices) in ROWS {
-                    if (cy - y).abs() > if cy >= 360. { 12.4 } else { 14. } {
+                for &(s, cy, _, choices) in if self.monitor_settings {
+                    &MONITOR[..]
+                } else {
+                    &ROWS[..]
+                } {
+                    if (cy - y).abs()
+                        > if choices.is_empty() && s != Theme {
+                            12.4
+                        } else {
+                            14.
+                        }
+                    {
                         continue;
                     }
                     if s == Theme {
@@ -234,8 +293,7 @@ impl View {
                     if on { alpha(accent, 34) } else { 0x14ffffff },
                 );
             }
-            glyph(c, tab, x + 18., 28.5, col);
-            c.text(label, [x + 29., 12., w - 31., 32.], 13., true, false, col);
+            c.text(label, [x, 12., w, 32.], 13., true, true, col);
         }
         if self.hover == Hit::Body {
             c.circle(332., 28., 14., 0x17ffffff);
@@ -257,6 +315,8 @@ impl View {
                 self.expanded(c);
             }
             Tab::Calendar => self.calendar_panel(c),
+            Tab::Stats => self.stats_panel(c),
+            Tab::Devices => self.devices_panel(c),
             Tab::Settings => self.settings_panel(c),
         }
     }
@@ -348,11 +408,59 @@ impl View {
     }
     fn settings_panel(&self, c: &Canvas) {
         let col = self.accent();
-        for (title, y) in [
-            ("APPEARANCE", 63.),
-            ("CLOCK & TIMER", 218.),
-            ("BEHAVIOR", 339.),
-        ] {
+        c.rect([20., 53., 324., 30.], 12., 0x12ffffff);
+        for (i, label) in ["General", "Monitoring"].into_iter().enumerate() {
+            let selected = self.monitor_settings == (i == 1);
+            let x = 20. + 162. * i as f32;
+            if selected || self.hover == Hit::Preferences(i == 1) {
+                c.rect(
+                    [x + 2., 55., 158., 26.],
+                    10.,
+                    if selected { alpha(col, 44) } else { 0x15ffffff },
+                );
+            }
+            c.text(
+                label,
+                [x, 52., 162., 32.],
+                13.,
+                true,
+                true,
+                if selected { col } else { GREY },
+            );
+        }
+        c.translate(0., 39.);
+        let titles = if self.monitor_settings {
+            [
+                ("COMPACT VIEW", 63.),
+                ("STATS IN THE PILL", 118.),
+                ("RUSTYBAR", 385.),
+            ]
+        } else {
+            [
+                ("APPEARANCE", 63.),
+                ("CLOCK & TIMER", 218.),
+                ("BEHAVIOR", 339.),
+            ]
+        };
+        if self.monitor_settings {
+            c.text(
+                "Choose a stat to switch to Stats view.",
+                [19., 469., 326., 21.],
+                12.,
+                false,
+                false,
+                GREY,
+            );
+            c.text(
+                "Auto shows media when available, otherwise stats.",
+                [19., 487., 334., 21.],
+                12.,
+                false,
+                false,
+                GREY,
+            );
+        }
+        for (title, y) in titles {
             c.text(title, [20., y - 11., 140., 22.], 11.5, true, false, col);
         }
         if self.startup_failed {
@@ -386,7 +494,11 @@ impl View {
                 GREY
             },
         );
-        for (s, y, name, choices) in ROWS {
+        for &(s, y, name, choices) in if self.monitor_settings {
+            &MONITOR[..]
+        } else {
+            &ROWS[..]
+        } {
             let selected = self.prefs.index(s);
             let toggle = choices.is_empty() && s != Theme;
             let hot = self.hover == Hit::Choose(s, 0);

@@ -2,16 +2,20 @@
 
 <p align="center">
   A compact, Dynamic Island–style overlay for Windows, built in Rust.<br>
-  Control playback, check the date and run a focus timer without leaving your app.
+  Watch CPU, GPU, memory and network activity, check device batteries and control your media app.
 </p>
 
 <p align="center">
-  <img src="docs/images/music.png" width="420" alt="Expanded Rustland media tab showing the track Midnight Ride, playback controls, system volume and a 25-minute timer">
+  <img src="docs/images/stats-pill.png" width="336" alt="Live CPU, GPU, RAM and network readings in the compact island"><br>
+  <img src="docs/images/music.png" width="420" alt="Expanded Rustland media tab showing the track Midnight Ride, playback controls, Spotify volume and a 25-minute timer">
 </p>
 
 <p align="center">
+  <a href="https://github.com/f1e3xy/rustland/releases/latest/download/Rustland.exe">Download for Windows x64</a> ·
   <a href="#get-started">Get started</a> ·
   <a href="#compact-view">Compact view</a> ·
+  <a href="#live-stats">Stats</a> ·
+  <a href="#rustybar-batteries">Batteries</a> ·
   <a href="#media-and-sound">Media</a> ·
   <a href="#clock-and-calendar">Calendar</a> ·
   <a href="#settings">Settings</a> ·
@@ -22,7 +26,7 @@ Rustland sits above your windows on the primary display. Click the pill to expan
 
 ## Get started
 
-If you already have **Rustland.exe**, put it in a folder you intend to keep and double-click it. Look at the top center of the primary screen. If you're in a fullscreen game or video, switch out of fullscreen to see the island.
+[Download Rustland.exe](https://github.com/f1e3xy/rustland/releases/latest/download/Rustland.exe), put it in a folder you intend to keep and double-click it. To upgrade, quit Rustland from the tray first and replace the previous executable. [Release notes and SHA-256 checksum](https://github.com/f1e3xy/rustland/releases/latest). Look at the top center of the primary screen. If you're in a fullscreen game or video, switch out of fullscreen to see the island.
 
 **Launch at startup is on by default.** Turn it off in **Settings → Behavior** if you prefer to start Rustland manually. No administrator access is needed.
 
@@ -48,10 +52,44 @@ The copy beside the source stays in place when you clean the Cargo build directo
   <img src="docs/images/battery.png" width="186" alt="Compact clock with a green laptop battery indicator">
 </p>
 
-- **Auto** shows the clock until a player publishes a media session. A paused track can remain visible until Windows closes its session.
+Select a mode under **Settings → Monitoring → Compact view**.
+
+- **Auto** shows live stats until a player publishes a media session. A paused track can remain visible until Windows closes its session.
+- **Stats** keeps your choice of CPU, GPU, RAM, download speed, upload speed, lowest battery and clock visible even while a track plays. Changing any stat switch selects this mode. At least one field stays visible.
+- **Power** shows the four lowest battery devices, their percentages and a count of additional devices.
 - **Clock** keeps the time visible while music plays. A running timer and temporary volume notices still take priority.
 - On laptops, the battery indicator turns green on AC power and red when charge is low. Without a battery, the pill shows speaker status.
 - Click the up arrow to collapse any tab. With automatic collapse enabled, moving the pointer away for about 1.2 seconds also closes the panel.
+
+## Live stats
+
+<p align="center">
+  <img src="docs/images/stats.png" width="370" alt="CPU, GPU, physical memory, download and upload history charts">
+  <img src="docs/images/monitor.png" width="370" alt="Monitoring settings with individual compact fields and refresh intervals">
+</p>
+
+Open **Stats** for recent usage charts. Click **Customize compact stats** to choose the readings in the pill and a sample interval of 1, 2 or 5 seconds. The default is 2 seconds. The charts keep a short history in memory.
+
+| Reading | What it measures |
+| --- | --- |
+| CPU | Busy time across processors reported by Windows. |
+| GPU | Utilization of the busiest engine across GPUs, summed across processes per engine. A dash means the Windows GPU counters have no reading yet or the driver doesn't expose them. |
+| RAM | Used physical memory as a percentage and used versus total capacity. |
+| Download and upload | Current received and sent bytes per second. Active physical network adapters take priority over virtual ones. Local traffic counts too. This is a throughput monitor, not a speed test. |
+
+## RustyBar batteries
+
+<p align="center">
+  <img src="docs/images/power-pill.png" width="330" alt="Compact Power mode with four sample devices"><br>
+  <img src="docs/images/devices.png" width="384" alt="RustyBar sample battery overview with average charge and five device cards">
+</p>
+
+The **Battery** tab integrates the native device readers from [RustyBar](https://github.com/f1e3xy/rustybar/tree/efa86aba4b24b6843502f08ee4227f4b34f6bcf5/src-tauri/src). It runs inside the island. You don't need a second dock or a separate app.
+
+- Check the PC battery, supported Bluetooth LE accessories, Windows battery-class devices, USB and wireless HID receivers, and XInput controllers. Includes the Xenta mouse and GameSir receiver readers. XInput levels can be coarse estimates.
+- Devices are sorted by charge. Red marks levels below 20%. Amber marks discharging devices below 40%. The ring averages numeric readings only. **Last known** marks cached readings. Use the wheel or page buttons to see more devices.
+- Click **Refresh**, use the tray menu or set the automatic scan interval to 15 seconds, 30 seconds, 1 minute or 5 minutes. Hover over the tray icon for a battery summary.
+- If a device is missing, wake it and refresh. Support depends on its driver and reported battery data. Enable **Show sample batteries** to preview five labeled example devices. Sample readings are excluded from the lowest battery field in Stats.
 
 ## Media and sound
 
@@ -63,10 +101,14 @@ The copy beside the source stays in place when you clean the Cargo build directo
 | Action | What happens |
 | --- | --- |
 | Click previous, play/pause or next | Control the current Windows media session. |
-| Click the speaker | Mute or unmute the default audio output. |
-| Click or drag the volume slider | Set system volume. Selecting a nonzero level also unmutes the output. |
-| Scroll over the pill or Media tab | Adjust volume by two percentage points per wheel step. |
-| Change the system volume while collapsed | See a brief volume popup, unless disabled in Settings. |
+| Click the speaker | Mute or unmute the selected app. |
+| Click or drag the volume slider | Set the selected volume. Selecting a nonzero level also unmutes the selected session. |
+| Scroll over the pill or Media tab | Adjust the selected volume by two percentage points per wheel step. |
+| Change the selected volume while collapsed | See a brief volume popup, unless disabled in Settings. |
+
+**App volume is the default.** Start a track in Spotify and check that the bottom row on **Media** says **Spotify**. The slider, mute button and wheel then adjust Spotify’s Windows mixer session. Your system volume and other apps stay unchanged. The separate volume slider inside Spotify may not move.
+
+Click the volume row to select **Follow media app**, a particular Windows audio app or **System volume**. Switching to a different media source restores automatic matching. If Rustland cannot match a player, choose an app manually. It never falls back to master volume automatically. A web player shares the browser's audio session with other tabs. The volume picker controls sound only. Playback buttons still follow the Windows media session.
 
 Rustland reads the title, artist, artwork and playback state exposed by the player. When artwork is unavailable, it draws a daytime or nighttime landscape. The moving bars indicate playback and do not record audio. Some players omit metadata or ignore individual playback commands. If there's no active session, Rustland forwards the media buttons to Windows.
 
@@ -89,7 +131,7 @@ When time runs out, Rustland plays the Windows notification sound and briefly di
   <img src="docs/images/calendar.png" width="384" alt="December month grid with today highlighted, a live clock with seconds, weekday and date">
 </p>
 
-The clock shows local time with seconds and the current English weekday and date. Use the arrows or scroll over the calendar to browse months. **Today** returns to the current month. The date beside the clock always refers to today, even when you browse another month.
+Open **Date** to see the calendar. The clock shows local time with seconds and the current English weekday and date. Use the arrows or scroll over the calendar to browse months. **Today** returns to the current month. The date beside the clock always refers to today, even when you browse another month.
 
 Choose a 12-hour or 24-hour clock and start the week on Monday or Sunday. The calendar works locally without an account or event sync.
 
@@ -101,7 +143,8 @@ Choose a 12-hour or 24-hour clock and start the week on Monday or Sunday. The ca
 
 | Group | Options |
 | --- | --- |
-| Appearance | Five color themes, 85%, 100% or 115% size, top-left, top-center or top-right placement, and Auto or Clock compact mode. |
+| Appearance | Five color themes, 85%, 100% or 115% size, top-left, top-center or top-right placement, and Auto, Clock, Stats or Power compact mode. |
+| Monitoring | Individual stats, metrics interval, battery interval and sample batteries. |
 | Clock & timer | Time format, first day of the week and duration of the next focus session. |
 | Behavior | Open on hover, collapse on mouse leave, hide in fullscreen, animations, volume popups and launch at startup. |
 
@@ -110,7 +153,7 @@ Changes apply immediately. Rustland scales with display DPI and limits the panel
 ### Tray and startup
 
 - **Left-click the tray icon** to hide or restore the island. Launching the executable again also restores the existing instance.
-- **Right-click the island or tray icon** to open Calendar or Settings, toggle hiding or automatic collapse, choose a timer duration, or quit Rustland.
+- **Right-click the island or tray icon** to open Stats, Battery, Calendar or Settings, refresh batteries, toggle hiding or automatic collapse, choose a timer duration, or quit Rustland.
 - Preferences are stored in `%LOCALAPPDATA%\Rustland\settings.ini`. An **Unsaved** label means Windows couldn't write those preferences. The selected month and active countdown are temporary.
 - Startup uses the current user's `Rustland` value under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`. **Startup unavailable** means Windows couldn't apply that change.
 - To move Rustland, quit it and open the executable in its new location. To uninstall it, first switch off **Launch at startup**, then quit and delete the executable. Delete the settings folder if you also want to remove preferences.
@@ -125,10 +168,10 @@ cargo clippy --release --locked --all-targets -- -D warnings
 cargo test --release --locked
 ```
 
-The optional read-only service test needs an interactive Windows session with an audio output device.
+The optional hardware tests need an interactive Windows session with an audio output device. They sample counters and battery devices, then exercise volume and mute using a private silent audio session and check that the master volume stays unchanged.
 
 ```powershell
-cargo test --release --locked live_services -- --ignored --nocapture
+cargo test --release --locked -- --ignored --nocapture --test-threads=1
 ```
 
 To regenerate the UI previews, set `RUSTLAND_PREVIEWS` to an existing directory and run `cargo test --release --locked render_states`. The test renders sample views without capturing your desktop.
