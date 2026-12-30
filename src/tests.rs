@@ -124,6 +124,10 @@ fn render_states() {
         let wave = (i as f64 * 0.75).sin();
         v.history.add(crate::metrics::Sample {
             cpu: Some(24. + wave * 13.),
+            temperature: Some(crate::temperature::Reading {
+                celsius: 48.5,
+                hottest_core: false,
+            }),
             gpu: Some(43. + (i as f64 * 0.47).cos() * 25.),
             ram: Some(61. + wave * 2.),
             total: 16.,
@@ -139,6 +143,9 @@ fn render_states() {
     v.progress = 1.;
     v.tab = Tab::Stats;
     save(&v, "stats", 2.);
+    v.history.0.back_mut().unwrap().temperature = None;
+    save(&v, "stats-unavailable", 1.);
+    v.history.0.pop_back();
     v.tab = Tab::Settings;
     v.monitor_settings = true;
     save(&v, "monitor", 2.);
@@ -149,7 +156,7 @@ fn render_states() {
     v.progress = 0.;
     v.prefs.compact = 3;
     save(&v, "power-pill", 2.);
-    v.prefs.fields = 127;
+    v.prefs.fields = 255;
     v.prefs.compact = 2;
     save(&v, "all-fields", 1.);
 }
@@ -191,11 +198,12 @@ fn live_services() {
             Update::Sample(s) => {
                 if !sampled {
                     println!(
-                        "Metrics ready: CPU={} GPU={} RAM={} network={}",
+                        "Metrics ready: CPU={} GPU={} RAM={} network={} CPU temperature={:?}",
                         s.cpu.is_some(),
                         s.gpu.is_some(),
                         s.ram.is_some(),
-                        s.network.is_some()
+                        s.network.is_some(),
+                        s.temperature
                     );
                 }
                 sampled = s.cpu.is_some() && s.ram.is_some() && s.network.is_some();
@@ -290,7 +298,12 @@ fn monitoring_controls() {
     assert_eq!(v.hit(280., 65.), Hit::Preferences(true));
     assert_eq!(v.hit(320., 187.), Hit::Choose(Setting::Field(0), 0));
     v.prefs.choose(Setting::Field(0), 0);
+    assert_eq!(v.prefs.fields, 158);
+    assert_eq!(v.hit(320., 208.), Hit::Choose(Setting::Field(7), 0));
+    v.prefs.choose(Setting::Field(7), 0);
     assert_eq!(v.prefs.fields, 30);
+    v.tab = Tab::Stats;
+    assert_eq!(v.hit(150., 376.), Hit::Customize);
     assert_eq!(v.prefs.compact, 2);
     v.prefs.fields = 2;
     v.prefs.choose(Setting::Field(1), 0);

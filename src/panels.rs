@@ -31,7 +31,7 @@ impl Tab {
             Self::Media => HEADER + 218.,
             Self::Calendar => 384.,
             Self::Settings => 562.,
-            Self::Stats => 350.,
+            Self::Stats => 402.,
             Self::Devices => 458.,
         }
     }
@@ -85,20 +85,21 @@ const NAV: [(Tab, &str, f32, f32); 5] = [
     (Tab::Calendar, "Date", 192., 48.),
     (Tab::Settings, "Settings", 241., 72.),
 ];
-const MONITOR: [(Setting, f32, &str, &[&str]); 11] = [
+const MONITOR: [(Setting, f32, &str, &[&str]); 12] = [
     (
         Compact,
         92.,
         "Compact view",
         &["Auto", "Clock", "Stats", "Power"],
     ),
-    (Field(0), 148., "CPU usage", &[]),
-    (Field(1), 176., "GPU usage", &[]),
-    (Field(2), 204., "RAM usage", &[]),
-    (Field(3), 232., "Download speed", &[]),
-    (Field(4), 260., "Upload speed", &[]),
-    (Field(5), 288., "Lowest battery", &[]),
-    (Field(6), 316., "Clock", &[]),
+    (Field(0), 144., "CPU usage", &[]),
+    (Field(7), 169., "CPU temperature (°C)", &[]),
+    (Field(1), 194., "GPU usage", &[]),
+    (Field(2), 219., "RAM usage", &[]),
+    (Field(3), 244., "Download speed", &[]),
+    (Field(4), 269., "Upload speed", &[]),
+    (Field(5), 294., "Lowest battery", &[]),
+    (Field(6), 319., "Clock", &[]),
     (Interval, 350., "Stats update", &["1s", "2s", "5s"]),
     (Scan, 415., "Battery scan", &["15s", "30s", "1m", "5m"]),
     (Preview, 449., "Show sample batteries", &[]),
@@ -215,7 +216,7 @@ impl View {
                 }
             }
             Tab::Stats => {
-                if y >= 304. {
+                if (361. ..=390.).contains(&y) && (19. ..=345.).contains(&x) {
                     return Hit::Customize;
                 }
             }

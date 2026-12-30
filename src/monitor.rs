@@ -6,10 +6,10 @@ use crate::{
 };
 const WHITE: u32 = 0xfff6f6fe;
 const GREY: u32 = 0xffb1b2c1;
-const COLORS: [u32; 7] = [
-    0xff80ebd1, 0xffbca7ff, 0xffffbd8a, 0xff80cfff, 0xfff995b4, 0xffbade7d, WHITE,
+const COLORS: [u32; 8] = [
+    0xff80ebd1, 0xffbca7ff, 0xffffbd8a, 0xff80cfff, 0xfff995b4, 0xffbade7d, WHITE, 0xffff9b83,
 ];
-const NAMES: [&str; 7] = ["CPU", "GPU", "RAM", "↓", "↑", "BAT", "TIME"];
+const NAMES: [&str; 8] = ["CPU", "GPU", "RAM", "↓", "↑", "BAT", "TIME", "TEMP"];
 fn percent(p: Option<f64>) -> String {
     p.map(|n| format!("{n:.0}%")).unwrap_or("—".into())
 }
@@ -96,23 +96,24 @@ impl View {
     }
     fn fields(&self) -> impl Iterator<Item = (usize, f32)> + '_ {
         [
-            48.,
-            48.,
-            48.,
-            76.,
-            76.,
-            49.,
-            if self.prefs.half { 79. } else { 59. },
+            (0, 48.),
+            (7, 54.),
+            (1, 48.),
+            (2, 48.),
+            (3, 76.),
+            (4, 76.),
+            (5, 49.),
+            (6, if self.prefs.half { 79. } else { 59. }),
         ]
         .into_iter()
-        .enumerate()
         .filter(|(i, _)| self.prefs.fields & (1 << i) != 0)
     }
     pub fn stats_width(&self) -> f32 {
         (20. + self.fields().map(|v| v.1).sum::<f32>()).max(90.)
     }
     pub fn stats_pill(&self, c: &Canvas, w: f32) {
-        let values = self.history.last().values();
+        let sample = self.history.last();
+        let values = sample.values();
         let mut x = (w - self.fields().map(|v| v.1).sum::<f32>()) / 2.;
         for (i, width) in self.fields() {
             let value = match i {
@@ -126,6 +127,10 @@ impl View {
                         .find_map(|d| d.percent)
                         .map(f64::from),
                 ),
+                7 => sample
+                    .temperature
+                    .map(|t| format!("{:.0}°C", t.celsius))
+                    .unwrap_or("—".into()),
                 _ => self.clock.clone(),
             };
             if x > 25. {
@@ -274,6 +279,31 @@ impl View {
             true,
             GREY,
         );
+        c.rect([18., 222., 328., 44.], 14., 0x10ffffff);
+        let heat = COLORS[7];
+        c.rect([34., 233., 7., 19.], 3.5, heat);
+        c.circle(37.5, 250., 6., heat);
+        c.rect([36., 235., 3., 9.], 1.5, 0xff28282e);
+        c.text(
+            "CPU temperature",
+            [54., 224., 184., 21.],
+            13.,
+            true,
+            false,
+            heat,
+        );
+        let source = match sample.temperature {
+            Some(t) if t.hottest_core => "MSI Afterburner · hottest core",
+            Some(_) => "MSI Afterburner",
+            None => "Check CPU monitoring in MSI Afterburner",
+        };
+        c.text(source, [54., 243., 239., 19.], 11., false, false, GREY);
+        let reading = sample
+            .temperature
+            .map(|t| format!("{:.1} °C", t.celsius))
+            .unwrap_or("—".into());
+        c.text(&reading, [247., 224., 96., 37.], 19., true, true, WHITE);
+        c.translate(0., 52.);
         for i in 3..5 {
             let x = 18. + (i - 3) as f32 * 168.;
             c.rect([x, 222., 160., 78.], 14., 0x10ffffff);
@@ -312,6 +342,7 @@ impl View {
             true,
             self.accent(),
         );
+        c.translate(0., -52.);
     }
     pub fn devices_panel(&self, c: &Canvas) {
         let snap = &self.devices;

@@ -33,7 +33,7 @@ impl Default for Prefs {
             half: false,
             monday: true,
             compact: 0,
-            fields: 31,
+            fields: 159,
             interval: 2,
             scan: 30,
             preview: false,
@@ -72,7 +72,9 @@ impl Prefs {
                 "position" if n < 3 => p.position = n,
                 "minutes" if matches!(n, 5 | 15 | 25 | 50) => p.minutes = n as u32,
                 "compact" if n < 4 => p.compact = n,
-                "fields" if (1..128).contains(&n) => p.fields = n as u8,
+                // Include temperature on upgrade when CPU usage was already visible.
+                "fields" if (1..128).contains(&n) => p.fields = n as u8 | ((n as u8 & 1) << 7),
+                "stats_fields" if (1..=255).contains(&n) => p.fields = n as u8,
                 "interval" if matches!(n, 1 | 2 | 5) => p.interval = n as u64,
                 "scan" if matches!(n, 15 | 30 | 60 | 300) => p.scan = n as u64,
                 _ if n > 1 => continue,
@@ -101,7 +103,7 @@ impl Prefs {
             ("twelve_hour", self.half as usize),
             ("monday", self.monday as usize),
             ("compact", self.compact),
-            ("fields", self.fields as usize),
+            ("stats_fields", self.fields as usize),
             ("interval", self.interval as usize),
             ("scan", self.scan as usize),
             ("preview", self.preview as usize),
@@ -129,6 +131,10 @@ impl Prefs {
 }
 #[test]
 fn settings_roundtrip() {
+    assert_eq!(Prefs::parse("fields=31").fields, 159);
+    assert_eq!(Prefs::parse("fields=30").fields, 30);
+    assert_eq!(Prefs::parse("stats_fields=31").fields, 31);
+    assert_eq!(Prefs::parse("stats_fields=255").fields, 255);
     assert!(Prefs::parse("theme=2\nhover=1").startup);
     let p = Prefs {
         theme: 4,

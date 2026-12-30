@@ -2,11 +2,11 @@
 
 <p align="center">
   A compact, Dynamic Island–style overlay for Windows, built in Rust.<br>
-  Watch CPU, GPU, memory and network activity, check device batteries and control your media app.
+  Watch CPU temperature, CPU and GPU usage, memory and network activity, check device batteries and control your media app.
 </p>
 
 <p align="center">
-  <img src="docs/images/stats-pill.png" width="336" alt="Live CPU, GPU, RAM and network readings in the compact island"><br>
+  <img src="docs/images/stats-pill.png" width="390" alt="CPU usage and temperature, GPU, RAM and network readings in the compact island"><br>
   <img src="docs/images/music.png" width="420" alt="Expanded Rustland media tab showing the track Midnight Ride, playback controls, Spotify volume and a 25-minute timer">
 </p>
 
@@ -55,7 +55,7 @@ The copy beside the source stays in place when you clean the Cargo build directo
 Select a mode under **Settings → Monitoring → Compact view**.
 
 - **Auto** shows live stats until a player publishes a media session. A paused track can remain visible until Windows closes its session.
-- **Stats** keeps your choice of CPU, GPU, RAM, download speed, upload speed, lowest battery and clock visible even while a track plays. Changing any stat switch selects this mode. At least one field stays visible.
+- **Stats** keeps your choice of CPU usage, CPU temperature, GPU usage, RAM, download speed, upload speed, lowest battery and clock visible even while a track plays. Changing any stat switch selects this mode. At least one field stays visible.
 - **Power** shows the four lowest battery devices, their percentages and a count of additional devices.
 - **Clock** keeps the time visible while music plays. A running timer and temporary volume notices still take priority.
 - On laptops, the battery indicator turns green on AC power and red when charge is low. Without a battery, the pill shows speaker status.
@@ -64,7 +64,7 @@ Select a mode under **Settings → Monitoring → Compact view**.
 ## Live stats
 
 <p align="center">
-  <img src="docs/images/stats.png" width="370" alt="CPU, GPU, physical memory, download and upload history charts">
+  <img src="docs/images/stats.png" width="370" alt="CPU temperature and history charts for CPU, GPU, physical memory, downloads and uploads">
   <img src="docs/images/monitor.png" width="370" alt="Monitoring settings with individual compact fields and refresh intervals">
 </p>
 
@@ -73,9 +73,18 @@ Open **Stats** for recent usage charts. Click **Customize compact stats** to cho
 | Reading | What it measures |
 | --- | --- |
 | CPU | Busy time across processors reported by Windows. |
+| CPU temperature | Live CPU reading from MSI Afterburner in °C. If only individual cores are available, Stats labels the hottest core. |
 | GPU | Utilization of the busiest engine across GPUs, summed across processes per engine. A dash means the Windows GPU counters have no reading yet or the driver doesn't expose them. |
 | RAM | Used physical memory as a percentage and used versus total capacity. |
 | Download and upload | Current received and sent bytes per second. Active physical network adapters take priority over virtual ones. Local traffic counts too. This is a throughput monitor, not a speed test. |
+
+### Show CPU temperature
+
+1. Run MSI Afterburner and enable **CPU temperature** under its **Settings → Monitoring** tab. Leave Afterburner running in the background.
+2. Open **Stats** in Rustland to see the temperature to one decimal place. The compact **TEMP** field rounds to whole degrees.
+3. Choose **Settings → Monitoring → CPU temperature (°C)** to show or hide the field. Choose **Stats** as the compact view to keep it visible while music plays.
+
+Rustland reads Afterburner's monitoring data in read-only mode. It doesn't start Afterburner or change its settings. If the sensor is missing or the last update is over 15 seconds old, Rustland shows a dash and checks again at the next interval. Other metrics work without Afterburner.
 
 ## RustyBar batteries
 

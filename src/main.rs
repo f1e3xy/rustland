@@ -12,6 +12,7 @@ mod panels;
 mod prefs;
 mod startup;
 mod system;
+mod temperature;
 #[cfg(test)]
 mod tests;
 mod ui;

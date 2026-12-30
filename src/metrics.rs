@@ -20,6 +20,7 @@ use windows_sys::{
 #[derive(Debug, Default, Clone, Copy)]
 pub struct Sample {
     pub cpu: Option<f64>,
+    pub temperature: Option<crate::temperature::Reading>,
     pub gpu: Option<f64>,
     pub ram: Option<f64>,
     pub used: f64,
@@ -259,6 +260,7 @@ pub fn run(rx: Receiver<u64>, mut period: u64, post: impl Fn(Sample)) {
             retry = Instant::now();
         }
         s.gpu = gpu.as_mut().and_then(Gpu::sample);
+        s.temperature = crate::temperature::read();
         post(s);
         delay = Duration::from_secs(period.max(1));
     }
